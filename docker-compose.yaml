@@ -1,0 +1,51 @@
+services:
+  matrix:
+    image: ghcr.io/element-hq/synapse:latest
+    environment:
+      SYNAPSE_SERVER_NAME: matrix.example.com
+      SYNAPSE_REPORT_STATS: "yes"
+    volumes:
+      - /root/synapse-data:/data
+    #command: generate
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - 7880:7880/tcp
+      - 7881:7881/tcp
+      - 7882:7882/tcp
+  element-call:
+    image: ghcr.io/element-hq/element-call:latest
+    environment:
+      - DEFAULT_HOMESERVER_URL=https://matrix.example.com
+      - LIVEKIT_URL=wss://call.example.com/livekit/sfu
+    volumes:
+      - /opt/element-call/config.json:/app/config.json:ro
+  element-web:
+    image: vectorim/element-web
+    volumes:
+      - /root/element-config.json:/app/config.json:ro
+  lk-jwt-service:
+    image: ghcr.io/element-hq/lk-jwt-service:latest
+    environment:
+      - LIVEKIT_URL=wss://call.exmaple.com/livekit/sfu
+      - LIVEKIT_KEY=devkey
+      - LIVEKIT_SECRET=56ced54b3817d52e3aa1d59f845f52bd636dbd2a284767ea844268680b05d3ca
+      - LIVEKIT_FULL_ACCESS_HOMESERVERS=matrix.exmaple.com
+  nginx:
+    image: nginx:latest
+    container_name: nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./certs:/etc/nginx/certs:ro
+    restart: unless-stopped
+  certbot:
+    image: certbot/certbot
+    volumes:
+      - ./certs:/etc/letsencrypt

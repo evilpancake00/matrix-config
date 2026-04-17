@@ -1,0 +1,35 @@
+server_name: "matrix.element.com"
+pid_file: /data/homeserver.pid
+listeners:
+  - port: 8008
+    resources:
+    - compress: false
+      names:
+      - client
+      - federation
+    tls: false
+    type: http
+    x_forwarded: true
+  - port: 8448
+    tls: true
+    type: http
+    resources:
+    - names:
+      - federation
+database:
+  name: sqlite3
+  args:
+    database: /data/homeserver.db
+log_config: "/data/matrix.element.com.log.config"
+media_store_path: /data/media_store
+registration_shared_secret: "69MCAUQOD4KTy0bkUbrSz5jj.G,~dbl:qMZsYrNZ,dD~OjFy0u"
+report_stats: true
+macaroon_secret_key: "j*L0KDfygNdZ.cQTTFtv;nPxdeMg9*u@Q^O8jrFzLSkyEjr3+p"
+form_secret: ";^Lcpt9~GZz*OvaX3eP5c:Ie&~mxw2@mLooV5nQmsV2N.6WaC~"
+signing_key_path: "/data/matrix.element.com.signing.key"
+trusted_key_servers:
+  - server_name: "matrix.org"
+tls_certificate_path: "/data/fullchain.pem"
+tls_private_key_path: "/data/privkey.pem"
+experimental_features:
+  msc4143_enabled: true
