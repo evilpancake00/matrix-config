@@ -2,10 +2,13 @@ services:
   matrix:
     image: ghcr.io/element-hq/synapse:latest
     environment:
-      SYNAPSE_SERVER_NAME: example.com
+      SYNAPSE_SERVER_NAME: ${ROOT_HOST}
       SYNAPSE_REPORT_STATS: "yes"
     volumes:
-      - ./synapse-data:/data
+      - matrix:/data
+    configs:
+      - source: homeserver
+        target: /data/homeserver.yaml
     #command: generate
   livekit:
     image: livekit/livekit-server:latest
@@ -18,8 +21,8 @@ services:
   element-call:
     image: ghcr.io/element-hq/element-call:latest
     environment:
-      - DEFAULT_HOMESERVER_URL=https://matrix.example.com
-      - LIVEKIT_URL=wss://call.example.com/livekit/sfu
+      - DEFAULT_HOMESERVER_URL=https://matrix.${ROOT_HOST}
+      - LIVEKIT_URL=wss://call.${ROOT_HOST}/livekit/sfu
     volumes:
       - /opt/element-call/config.json:/app/config.json:ro
   element-web:
@@ -29,7 +32,7 @@ services:
   lk-jwt-service:
     image: ghcr.io/element-hq/lk-jwt-service:latest
     environment:
-      - LIVEKIT_URL=wss://call.exmaple.com/livekit/sfu
+      - LIVEKIT_URL=wss://call.${ROOT_HOST}/livekit/sfu
       - LIVEKIT_KEY=devkey
       - LIVEKIT_SECRET=56ced54b3817d52e3aa1d59f845f52bd636dbd2a284767ea844268680b05d3ca
       - LIVEKIT_FULL_ACCESS_HOMESERVERS=matrix.exmaple.com
@@ -42,7 +45,11 @@ services:
     volumes:
       - webroot:/usr/share/nginx/html:ro
       - ./certs:/etc/letsencrypt
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    configs:
+      - source: nginx
+        target: /etc/nginx/conf.d/default.conf
+    depends_on:
+      - matrix
   certbot:
     image: certbot/certbot
     volumes:
@@ -53,8 +60,204 @@ services:
       --agree-tos
       --webroot
       --webroot-path=/var/www/letsencrypt
-      --email sergejkurakovkz@email.com
-      -d example.com
-      -d matrix.example.com
+      --email ${EMAIL}
+      -d ${ROOT_HOST}
+      -d matrix.${ROOT_HOST}
+    depends_on:
+      - nginx
 volumes:
   webroot:
+  matrix:
+configs:
+  nginx:
+    content: |
+      server {
+        server_name ${ROOT_HOST};
+
+        location / {
+          proxy_pass http://localhost:8008;
+          proxy_set_header X-Forwarded-For $$remote_addr;
+          proxy_set_header Host $$host;
+        }
+
+        location /.well-known/localhost/client {
+          default_type application/json;
+          add_header Content-Type application/json;
+          add_header Access-Control-Allow-Origin *;
+          add_header Access-Control-Allow-Methods "GET, POST, OPTIONS";
+          add_header Access-Control-Allow-Headers "Authorization, Content-Type";
+          return 200 '{"org.matrix.msc4143.rtc_foci":[{"type":"livekit","livekit_service_url":"https://call.${ROOT_HOST}/livekit"}]}';
+        }
+
+        location ~* ^(\/_matrix|\/_synapse\/client) {
+          proxy_pass http://localhost:8008;
+          proxy_set_header X-Forwarded-For $$remote_addr;
+          proxy_set_header X-Forwarded-Proto $$scheme;
+          proxy_set_header Host $$host;
+          proxy_set_header Authorization $$http_authorization;
+        }
+
+        listen 443 ssl;
+        ssl_certificate /etc/letsencrypt/live/${ROOT_HOST}/fullchain.pem;
+        ssl_certificate_key /etc/letsencrypt/live/${ROOT_HOST}/privkey.pem;
+      }
+
+      server {
+        server_name matrix.${ROOT_HOST};
+
+        location / {
+          proxy_pass http://localhost:8008;
+          proxy_set_header X-Forwarded-For $$remote_addr;
+          proxy_set_header Host $$host;
+        }
+
+        listen 443 ssl;
+        ssl_certificate /etc/letsencrypt/live/${ROOT_HOST}/fullchain.pem;
+        ssl_certificate_key /etc/letsencrypt/live/${ROOT_HOST}/privkey.pem;
+      }
+
+      server {
+        server_name call.${ROOT_HOST};
+
+        location / {
+          proxy_pass http://localhost:8080;
+          proxy_http_version 1.1;
+
+          proxy_set_header Host $$host;
+          proxy_set_header X-Real-IP $$remote_addr;
+          proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarde-Proto $$scheme;
+
+          add_header Content-Security-Policy "frame-ancestors 'self' https://element.${ROOT_HOST}" always;
+
+          proxy_intercept_errors on;
+          error_page 404 = /index.html;
+        }
+        
+        location /livekit/sfu/ {
+          proxy_pass http://localhost:7880/;
+          proxy_http_version 1.1;
+
+          proxy_set_header Upgrade $$http_upgrade;
+          proxy_set_header Connection "upgrade";
+          proxy_set_header Host $$host;
+          proxy_set_header X-Real-IP $$remote_addr;
+          proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $$scheme;
+
+          proxy_read_timeout 3600s;
+          proxy_send_timeout 3600s;
+        }
+
+        location /livekit/sfu/get {
+          proxy_pass http://127.0.0.1:8080/sfu/get;
+          proxy_set_header Host $$host;
+
+          proxy_hide_header Access-Control-Allow-Origin;
+          proxy_hide_header Access-Control-Allow-Methods;
+          proxy_hide_header Access-Control-Allow-Headers;
+
+          add_header Access-Control-Allow-Origin "*" always;
+          add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+          add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
+
+          if ($$request_method = OPTIONS) {
+            return 204;
+          }
+        }
+
+        location /livekit/jwt/sfu/get {
+          proxy_pass http://localhost:8080/sfu/get;
+          proxy_set_header Host $$host;
+
+          proxy_hide_header Access-Control-Allow-Origin;
+          proxy_hide_header Access-Control-Allow-Methods;
+          proxy_hide_header Access-Control-Allow-Headers;
+
+          add_header Access-Control-Allow-Origin "*" always;
+          add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+          add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
+
+          if ($$request_method = OPTIONS) {
+            return 204;
+          }
+        }
+
+        location /livekit/get_token {
+          proxy_pass http://localhost:8080/sfu/get;
+          proxy_set_header Host $$host;
+
+          proxy_hide_header Access-Control-Allow-Origin;
+          proxy_hide_header Access-Control-Allow-Methods;
+          proxy_hide_header Access-Control-Allow-Headers;
+
+          add_header Access-Control-Allow-Origin "*" always;
+          add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+          add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
+
+          if ($$request_method = OPTIONS) {
+            return 204;
+          }
+        }
+      }
+
+      server {
+        server_name element.${ROOT_HOST};
+
+        location / {
+          proxy_pass http://localhost:80;
+          
+          proxy_set_header Host $$host;
+          proxy_set_header X-Real-IP $$remote_addr;
+          proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+        }
+      }
+
+      server {
+        if ($$host = ${ROOT_HOST}) {
+          return 301 https://$$host$$request_uri;
+        }
+
+        listen 80;
+
+        server_name ${ROOT_HOST};
+        return 404;
+      }
+
+      server {
+        if ($$host = matrix.${ROOT_HOST}) {
+          return 301 https://$$host$$request_uri;
+        }
+
+        listen 80;
+
+        server_name matrix.${ROOT_HOST};
+        return 404;
+      }
+  homeserver:
+    content: |
+      server_name: "${ROOT_HOST}"
+      pid_file: /data/homeserver.pid
+      listeners:
+        - port: 8008
+          resources:
+          - compress: false
+            names:
+            - client
+            - federation
+          tls: false
+          type: http
+          x_forwarded: true
+      database:
+        name: sqlite3
+        args:
+          database: /data/homeserver.db
+      log_config: "/data/${ROOT_HOST}.log.config"
+      media_store_path: /data/media_store
+      registration_shared_secret: ${REGISTRATION_SHARED_SECRET}
+      report_stats: true
+      signing_key_path: "/data/${ROOT_HOST}.signing.key"
+      trusted_key_servers:
+        - server_name: "matrix.org"
+      experimental_features:
+        msc4143_enabled: true
