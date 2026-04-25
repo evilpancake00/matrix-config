@@ -102,14 +102,6 @@ configs:
           return 200 '{"org.matrix.msc4143.rtc_foci":[{"type":"livekit","livekit_service_url":"https://call.${ROOT_HOST}/livekit"}]}';
         }
 
-        location ~* ^(\/_matrix|\/_synapse\/client) {
-          proxy_pass http://matrix:8008;
-          proxy_set_header X-Forwarded-For $$remote_addr;
-          proxy_set_header X-Forwarded-Proto $$scheme;
-          proxy_set_header Host $$host;
-          proxy_set_header Authorization $$http_authorization;
-        }
-
         listen 443 ssl;
         ssl_certificate /etc/letsencrypt/live/${ROOT_HOST}/fullchain.pem;
         ssl_certificate_key /etc/letsencrypt/live/${ROOT_HOST}/privkey.pem;
@@ -162,8 +154,10 @@ configs:
           proxy_send_timeout 3600s;
         }
 
-        location /livekit/sfu/get {
-          proxy_pass http://lk-jwt-service:8080/sfu/get;
+        location ~ ^/livekit/(sfu/get|jwt/sfu/get|get_token)$$ {
+          rewrite ^ /sfu/get break;
+
+          proxy_pass http://lk-jwt-service:8080;
           proxy_set_header Host $$host;
 
           proxy_hide_header Access-Control-Allow-Origin;
@@ -175,41 +169,7 @@ configs:
           add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
 
           if ($$request_method = OPTIONS) {
-            return 204;
-          }
-        }
-
-        location /livekit/jwt/sfu/get {
-          proxy_pass http://lk-jwt-service:8080/sfu/get;
-          proxy_set_header Host $$host;
-
-          proxy_hide_header Access-Control-Allow-Origin;
-          proxy_hide_header Access-Control-Allow-Methods;
-          proxy_hide_header Access-Control-Allow-Headers;
-
-          add_header Access-Control-Allow-Origin "*" always;
-          add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
-          add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
-
-          if ($$request_method = OPTIONS) {
-            return 204;
-          }
-        }
-
-        location /livekit/get_token {
-          proxy_pass http://lk-jwt-service:8080/sfu/get;
-          proxy_set_header Host $$host;
-
-          proxy_hide_header Access-Control-Allow-Origin;
-          proxy_hide_header Access-Control-Allow-Methods;
-          proxy_hide_header Access-Control-Allow-Headers;
-
-          add_header Access-Control-Allow-Origin "*" always;
-          add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
-          add_header Access-Control-Allow-Headers "Authorization, Content-Type" always;
-
-          if ($$request_method = OPTIONS) {
-            return 204;
+              return 204;
           }
         }
 
@@ -235,47 +195,15 @@ configs:
       }
 
       server {
-        if ($$host = ${ROOT_HOST}) {
-          return 301 https://$$host$$request_uri;
-        }
-
         listen 80;
 
-        server_name ${ROOT_HOST};
-        return 404;
-      }
+        server_name
+          ${ROOT_HOST}
+          matrix.${ROOT_HOST}
+          element.${ROOT_HOST}
+          call.${ROOT_HOST};
 
-      server {
-        if ($$host = matrix.${ROOT_HOST}) {
-          return 301 https://$$host$$request_uri;
-        }
-
-        listen 80;
-
-        server_name matrix.${ROOT_HOST};
-        return 404;
-      }
-
-      server {
-        if ($$host = element.${ROOT_HOST}) {
-          return 301 https://$$host$$request_uri;
-        }
-
-        listen 80;
-
-        server_name element.${ROOT_HOST};
-        return 404;
-      }
-
-      server {
-        if ($$host = call.${ROOT_HOST}) {
-          return 301 https://$$host$$request_uri;
-        }
-
-        listen 80;
-
-        server_name call.${ROOT_HOST};
-        return 404;
+        return 301 https://$$host$$request_uri;
       }
   homeserver:
     content: |
