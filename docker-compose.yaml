@@ -43,6 +43,7 @@ services:
     ports:
       - 7880:7880/tcp
       - 7881:7881/tcp
+      - 50100-50200:50100-50200/udp
   lk-jwt-service:
     image: ghcr.io/element-hq/lk-jwt-service:latest
     environment:
@@ -65,19 +66,18 @@ services:
   certbot:
     image: certbot/certbot
     volumes:
-      - webroot:/var/www/letsencrypt
       - ./certs:/etc/letsencrypt
+    ports:
+      - 80:80
     command: >
       certonly
       --agree-tos
-      --webroot
-      --webroot-path=/var/www/letsencrypt
+      --standalone
       --email ${EMAIL}
       -d ${ROOT_HOST}
       -d matrix.${ROOT_HOST}
       -d element.${ROOT_HOST}
       -d call.${ROOT_HOST}
-      -d turn.${ROOT_HOST}
 volumes:
   webroot:
   matrix:
@@ -141,7 +141,7 @@ configs:
           proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
           proxy_set_header X-Forwarde-Proto $$scheme;
 
-          add_header Content-Security-Policy "frame-ancestors 'self' https://element.${ROOT_HOST}" always;
+          add_header Content-Security-Policy "frame-ancestors 'self' https://element.matrix.${ROOT_HOST}" always;
 
           proxy_intercept_errors on;
           error_page 404 = /index.html;
@@ -323,8 +323,6 @@ configs:
         }
       }
   coturn:
-    #use-auth-secret
-    #static-auth-secret={TURN_SECRET}
     content: |
       listening-port=3478
       tls-listening-port=5349
@@ -333,6 +331,9 @@ configs:
 
       lt-cred-mech
       user=user:pass
+
+      use-auth-secret
+      static-auth-secret={TURN_SECRET}
 
       min-port=49160
       max-port=49200
@@ -369,10 +370,12 @@ configs:
 
       rtc:
         tcp_port: 7881
+        port_range_start: 50100
+        port_range_end: 50200
         use_external_ip: true
         turn_servers:
-          - host: turns:matrix.${ROOT_HOST}:5349?transport=tcp
-            port: 443
+          - host: ${ROOT_HOST}
+            port: 5349
             protocol: tls
             secret: ${TURN_SECRET}
             ttl: 14400 # seconds
